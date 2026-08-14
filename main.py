@@ -1,14 +1,16 @@
+import os
+import httpx
+import time
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
-import os
-import requests
 from pydantic import BaseModel
-import httpx
 from google import genai
+from fastapi import HTTPException
+from google.genai.errors import ServerError
 
 load_dotenv()
-print("GEMINI_API_KEY:", os.getenv("GEMINI_API_KEY"))
+print("GEMINI_API_KEY exists:", bool(os.getenv("GEMINI_API_KEY")))
 
 app = FastAPI()
 
@@ -118,10 +120,25 @@ def create_ai_comment(req: AICommentRequest):
             店舗一覧
             {shop_list}
             """
-    response =  client.models.generate_content(
-        model="gemini-flash-latest",
-        contents=prompt
-    )
-    return {
-        "ai_comment": response.text
-    }
+    # Gemini APIを最大3回リトライする
+    for attempt in range(3):
+        try:
+            response =  client.models.generate_content(
+                model="gemini-flash-latest",
+                contents=prompt
+            )
+            return {
+                "ai_comment": response.text
+            }
+        except ServerError as e:
+            print(f"Gemini API Error: {e}")
+
+
+            # 最後のリトライであれば503としてレスポンスする
+            if attempt == 2:
+                raise HTTPException(
+                    status_code=503,
+                    detail="AIサービスが一時的に混雑しています。しばらくしてから再度お試しください。"
+                )
+            
+            time.sleep(2 ** attempt)
